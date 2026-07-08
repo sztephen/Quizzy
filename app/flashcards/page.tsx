@@ -8,6 +8,7 @@ import {
   ArrowRight,
   Check,
   ChevronLeft,
+  LayoutGrid,
   RotateCcw,
   Shuffle,
   X,
@@ -21,6 +22,15 @@ import { useStudySet } from "@/lib/use-study-set";
 import { MissingSet } from "@/components/missing-set";
 
 type Grade = "know" | "miss";
+type View = "study" | "config" | "overview";
+
+const SECTION_SIZES = [2, 3, 4, 5, 7, 10];
+
+function chunk<T>(items: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
 
 function FlashcardsContent() {
   const set = useStudySet();
@@ -33,6 +43,16 @@ function FlashcardsContent() {
   const [round, setRound] = useState(1);
   const [shuffled, setShuffled] = useState(false);
   const [defFirst, setDefFirst] = useState(false);
+
+  // Sectioning
+  const [view, setView] = useState<View>("study");
+  const [sections, setSections] = useState<Flashcard[][] | null>(null);
+  const [sectionIdx, setSectionIdx] = useState(0);
+  const [completed, setCompleted] = useState<Set<number>>(new Set());
+  const [configMode, setConfigMode] = useState<"auto" | "pick">("auto");
+  const [sizeChoice, setSizeChoice] = useState(5);
+  const [shuffleFirst, setShuffleFirst] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     if (set) setDeck(set.cards);
@@ -49,6 +69,9 @@ function FlashcardsContent() {
   const missCount = Object.values(results).filter((r) => r === "miss").length;
   const knowSoFar = Object.values(results).filter((r) => r === "know").length;
 
+  // The cards the current study session draws from (a section, or the whole set)
+  const currentPool = sections ? sections[sectionIdx] : (set?.cards ?? []);
+
   const startRound = useCallback((cards: Flashcard[], randomize: boolean) => {
     setDeck(randomize ? shuffle(cards) : cards);
     setResults({});
@@ -56,6 +79,28 @@ function FlashcardsContent() {
     setFlipped(false);
     setDirection(1);
   }, []);
+
+  const startSection = useCallback(
+    (secs: Flashcard[][], i: number) => {
+      setSectionIdx(i);
+      setRound(1);
+      startRound(secs[i], shuffled);
+      setView("study");
+    },
+    [startRound, shuffled]
+  );
+
+  // A perfect pass (no misses) marks the section as mastered
+  useEffect(() => {
+    if (finished && sections && missed.length === 0) {
+      setCompleted((prev) => {
+        if (prev.has(sectionIdx)) return prev;
+        const next = new Set(prev);
+        next.add(sectionIdx);
+        return next;
+      });
+    }
+  }, [finished, sections, missed.length, sectionIdx]);
 
   const grade = useCallback(
     (kind: Grade) => {
@@ -80,7 +125,7 @@ function FlashcardsContent() {
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (finished || !card) return;
+      if (view !== "study" || finished || !card) return;
       if (e.key === " " || e.key === "Enter") {
         e.preventDefault();
         setFlipped((f) => !f);
@@ -91,22 +136,61 @@ function FlashcardsContent() {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [card, finished, go, grade]);
+  }, [card, finished, go, grade, view]);
 
   if (set === undefined || (set && deck === null)) return null;
   if (set === null) return <MissingSet />;
 
   const total = deck?.length ?? 0;
+  const sizeOptions = SECTION_SIZES.filter((s) => s < set.cards.length);
+  const sectionCountFor = (size: number) => Math.ceil(set.cards.length / size);
+  const allSectionsDone = sections !== null && completed.size === sections.length;
+
+  function createSections() {
+    const base = shuffleFirst ? shuffle(set!.cards) : set!.cards;
+    const secs = chunk(base, sizeChoice);
+    setSections(secs);
+    setCompleted(new Set());
+    setView("overview");
+  }
+
+  function studyPicked() {
+    const cards = set!.cards.filter((c) => picked.has(c.id));
+    if (cards.length === 0) return;
+    setSections(null);
+    setCompleted(new Set());
+    setRound(1);
+    startRound(cards, shuffled);
+    setView("study");
+  }
+
+  function removeSections() {
+    setSections(null);
+    setCompleted(new Set());
+    setRound(1);
+    startRound(set!.cards, shuffled);
+    setView("study");
+  }
 
   return (
     <main className="mx-auto max-w-3xl px-4 pt-24 pb-16 sm:px-6">
       {/* Top bar */}
-      <div className="mb-6 flex items-center justify-between gap-3">
-        <Button variant="ghost" size="sm" render={<Link href={`/set?id=${set!.id}`} />}>
-          <ChevronLeft data-icon="inline-start" /> {set!.title}
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <Button variant="ghost" size="sm" render={<Link href={`/set?id=${set.id}`} />}>
+          <ChevronLeft data-icon="inline-start" /> {set.title}
         </Button>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {round > 1 && <Badge variant="secondary">Round {round}</Badge>}
+          <button
+            onClick={() => setView(sections ? "overview" : "config")}
+            className={cn(
+              "flex cursor-pointer items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs font-semibold transition-colors hover:bg-accent",
+              (sections !== null || view === "config") && "border-primary bg-primary/10 text-primary"
+            )}
+          >
+            <LayoutGrid className="size-3.5" />
+            {sections ? `Section ${sectionIdx + 1}/${sections.length}` : "Sections"}
+          </button>
           <button
             onClick={() => setDefFirst((v) => !v)}
             className={cn(
@@ -120,7 +204,10 @@ function FlashcardsContent() {
             onClick={() => {
               const next = !shuffled;
               setShuffled(next);
-              if (deck) startRound(next ? deck : (set?.cards.filter((c) => deck.some((d) => d.id === c.id)) ?? deck), next);
+              if (deck) {
+                const restored = currentPool.filter((c) => deck.some((d) => d.id === c.id));
+                startRound(next ? deck : restored, next);
+              }
             }}
             className={cn(
               "flex cursor-pointer items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs font-semibold transition-colors hover:bg-accent",
@@ -132,8 +219,291 @@ function FlashcardsContent() {
         </div>
       </div>
 
-      {!finished && card && (
+      {/* ---------- Section config ---------- */}
+      {view === "config" && (
+        <motion.div
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="rounded-3xl border border-border bg-card p-8 shadow-xl shadow-primary/10"
+        >
+          <h2 className="text-2xl font-bold">Split into sections</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Learn a few cards at a time. Master a section, then move to the next.
+          </p>
+
+          <div className="mt-6 flex gap-2">
+            {(
+              [
+                { key: "auto", label: "Auto split" },
+                { key: "pick", label: "Pick cards myself" },
+              ] as const
+            ).map((m) => (
+              <button
+                key={m.key}
+                onClick={() => setConfigMode(m.key)}
+                className={cn(
+                  "flex-1 cursor-pointer rounded-xl border border-border px-4 py-2.5 text-sm font-semibold transition-all hover:border-primary/40",
+                  configMode === m.key &&
+                    "border-primary bg-primary text-primary-foreground shadow-md shadow-primary/25"
+                )}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+
+          {configMode === "auto" && (
+            <div className="mt-7 space-y-7">
+              <div>
+                <label className="mb-3 block text-sm font-semibold">Cards per section</label>
+                <div className="flex flex-wrap gap-2">
+                  {sizeOptions.map((size) => (
+                    <button
+                      key={size}
+                      onClick={() => setSizeChoice(size)}
+                      className={cn(
+                        "cursor-pointer rounded-xl border border-border px-4 py-2.5 text-sm font-bold transition-all hover:border-primary/40",
+                        sizeChoice === size &&
+                          "border-primary bg-primary text-primary-foreground shadow-md shadow-primary/25"
+                      )}
+                    >
+                      {size}
+                    </button>
+                  ))}
+                </div>
+                {sizeOptions.length === 0 && (
+                  <p className="mt-2 text-sm text-muted-foreground">
+                    This set is too small to split — it has only {set.cards.length} cards.
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label className="mb-3 block text-sm font-semibold">Order</label>
+                <div className="flex gap-2">
+                  {(
+                    [
+                      { value: false, label: "Keep order", hint: "first five, second five…" },
+                      { value: true, label: "Shuffle first", hint: "random cards in each section" },
+                    ] as const
+                  ).map((o) => (
+                    <button
+                      key={o.label}
+                      onClick={() => setShuffleFirst(o.value)}
+                      className={cn(
+                        "flex-1 cursor-pointer rounded-xl border border-border px-4 py-3 text-left transition-all hover:border-primary/40",
+                        shuffleFirst === o.value &&
+                          "border-primary bg-primary/10 shadow-md shadow-primary/10"
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          "flex items-center gap-1.5 text-sm font-semibold",
+                          shuffleFirst === o.value && "text-primary"
+                        )}
+                      >
+                        {o.value && <Shuffle className="size-3.5" />}
+                        {o.label}
+                        {shuffleFirst === o.value && <Check className="ml-auto size-4" />}
+                      </span>
+                      <span className="mt-0.5 block text-xs text-muted-foreground">{o.hint}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {sizeOptions.length > 0 && (
+                <div className="rounded-xl bg-secondary/60 px-4 py-3 text-center text-sm font-medium text-secondary-foreground">
+                  {set.cards.length} cards → {sectionCountFor(sizeChoice)} sections of up to{" "}
+                  {sizeChoice}
+                </div>
+              )}
+
+              <div className="flex gap-3">
+                <Button
+                  size="lg"
+                  className="flex-1 shadow-lg shadow-primary/25"
+                  disabled={sizeOptions.length === 0}
+                  onClick={createSections}
+                >
+                  Create sections <ArrowRight data-icon="inline-end" />
+                </Button>
+                <Button
+                  size="lg"
+                  variant="outline"
+                  onClick={() => setView(sections ? "overview" : "study")}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {configMode === "pick" && (
+            <div className="mt-7 space-y-5">
+              <div className="flex items-center justify-between">
+                <label className="text-sm font-semibold">
+                  Choose the cards to study ({picked.size} selected)
+                </label>
+                <button
+                  onClick={() =>
+                    setPicked(
+                      picked.size === set.cards.length
+                        ? new Set()
+                        : new Set(set.cards.map((c) => c.id))
+                    )
+                  }
+                  className="cursor-pointer text-xs font-semibold text-primary hover:underline"
+                >
+                  {picked.size === set.cards.length ? "Clear all" : "Select all"}
+                </button>
+              </div>
+              <div className="no-scrollbar grid max-h-80 grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-3">
+                {set.cards.map((c) => {
+                  const active = picked.has(c.id);
+                  return (
+                    <button
+                      key={c.id}
+                      onClick={() =>
+                        setPicked((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(c.id)) next.delete(c.id);
+                          else next.add(c.id);
+                          return next;
+                        })
+                      }
+                      className={cn(
+                        "flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-border px-3 py-2.5 text-left text-sm font-semibold break-words transition-all hover:border-primary/40",
+                        active && "border-primary bg-primary/10 text-primary"
+                      )}
+                    >
+                      {c.term}
+                      {active && <Check className="size-4 shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="flex gap-3">
+                <Button
+                  size="lg"
+                  className="flex-1 shadow-lg shadow-primary/25"
+                  disabled={picked.size === 0}
+                  onClick={studyPicked}
+                >
+                  Study {picked.size} {picked.size === 1 ? "card" : "cards"}
+                  <ArrowRight data-icon="inline-end" />
+                </Button>
+                <Button
+                  size="lg"
+                  variant="outline"
+                  onClick={() => setView(sections ? "overview" : "study")}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          )}
+        </motion.div>
+      )}
+
+      {/* ---------- Sections overview ---------- */}
+      {view === "overview" && sections && (
+        <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>
+          <div className="mb-6 text-center">
+            <h2 className="text-2xl font-bold">
+              {allSectionsDone ? "All sections mastered! 🎉" : "Your sections"}
+            </h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {allSectionsDone
+                ? "Every card got a perfect pass. Restudy any section, or remove sections to review the whole set."
+                : "Get every card in a section right to mark it mastered."}
+            </p>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            {sections.map((sec, i) => {
+              const done = completed.has(i);
+              return (
+                <motion.button
+                  key={i}
+                  initial={{ opacity: 0, y: 14 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: i * 0.06 }}
+                  whileHover={{ y: -3 }}
+                  whileTap={{ scale: 0.98 }}
+                  onClick={() => startSection(sections, i)}
+                  className={cn(
+                    "cursor-pointer rounded-2xl border-2 bg-card p-5 text-left shadow-sm transition-colors hover:border-primary/50 hover:shadow-lg hover:shadow-primary/10",
+                    done ? "border-success/40" : "border-border"
+                  )}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold">Section {i + 1}</span>
+                    {done ? (
+                      <span className="flex items-center gap-1 rounded-full bg-success/10 px-2.5 py-1 text-xs font-bold text-success">
+                        <Check className="size-3.5" /> Mastered
+                      </span>
+                    ) : (
+                      <span className="text-xs font-semibold text-muted-foreground">
+                        {sec.length} cards
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {sec.slice(0, 4).map((c) => (
+                      <span
+                        key={c.id}
+                        className="rounded-md bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground"
+                      >
+                        {c.term}
+                      </span>
+                    ))}
+                    {sec.length > 4 && (
+                      <span className="rounded-md px-2 py-0.5 text-xs text-muted-foreground">
+                        +{sec.length - 4}
+                      </span>
+                    )}
+                  </div>
+                </motion.button>
+              );
+            })}
+          </div>
+
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <Button variant="outline" onClick={() => setView("config")}>
+              <LayoutGrid data-icon="inline-start" /> Re-split
+            </Button>
+            <Button variant="ghost" onClick={removeSections}>
+              Remove sections
+            </Button>
+          </div>
+        </motion.div>
+      )}
+
+      {/* ---------- Study ---------- */}
+      {view === "study" && !finished && card && (
         <>
+          {/* Section dots */}
+          {sections && (
+            <div className="mb-5 flex items-center justify-center gap-1.5">
+              {sections.map((_, i) => (
+                <button
+                  key={i}
+                  onClick={() => startSection(sections, i)}
+                  aria-label={`Go to section ${i + 1}`}
+                  className={cn(
+                    "h-1.5 cursor-pointer rounded-full transition-all",
+                    i === sectionIdx
+                      ? "w-8 bg-primary"
+                      : completed.has(i)
+                        ? "w-4 bg-success/70 hover:bg-success"
+                        : "w-4 bg-border hover:bg-primary/40"
+                  )}
+                />
+              ))}
+            </div>
+          )}
+
           {/* Progress */}
           <div className="mb-6 flex items-center gap-4">
             <span className="flex items-center gap-1.5 text-sm font-bold text-destructive">
@@ -149,13 +519,16 @@ function FlashcardsContent() {
 
           <p className="mb-4 text-center text-sm font-semibold text-muted-foreground">
             {index + 1} / {total}
+            {sections && (
+              <span className="text-muted-foreground/60"> · section {sectionIdx + 1} of {sections.length}</span>
+            )}
           </p>
 
           {/* Card */}
           <div className="perspective-1200 relative">
             <AnimatePresence mode="popLayout" custom={direction} initial={false}>
               <motion.div
-                key={`${card.id}-${round}`}
+                key={`${card.id}-${round}-${sectionIdx}`}
                 custom={direction}
                 initial={{ opacity: 0, x: direction * 120, scale: 0.95 }}
                 animate={{ opacity: 1, x: 0, scale: 1 }}
@@ -242,8 +615,8 @@ function FlashcardsContent() {
         </>
       )}
 
-      {/* End screen */}
-      {finished && deck && (
+      {/* ---------- End screen ---------- */}
+      {view === "study" && finished && deck && (
         <motion.div
           initial={{ opacity: 0, scale: 0.95 }}
           animate={{ opacity: 1, scale: 1 }}
@@ -256,10 +629,18 @@ function FlashcardsContent() {
             transition={{ type: "spring", stiffness: 260, damping: 16, delay: 0.15 }}
             className="mx-auto mb-4 text-5xl"
           >
-            {missed.length === 0 ? "🎉" : "💪"}
+            {missed.length === 0 ? (allSectionsDone ? "🏆" : "🎉") : "💪"}
           </motion.div>
           <h2 className="text-2xl font-bold">
-            {missed.length === 0 ? "Perfect round!" : "Round complete"}
+            {sections
+              ? missed.length === 0
+                ? allSectionsDone
+                  ? "All sections mastered!"
+                  : `Section ${sectionIdx + 1} mastered!`
+                : `Section ${sectionIdx + 1} — round complete`
+              : missed.length === 0
+                ? "Perfect round!"
+                : "Round complete"}
           </h2>
 
           <div className="mx-auto mt-6 flex max-w-xs items-center justify-center gap-8">
@@ -307,19 +688,36 @@ function FlashcardsContent() {
                 <ArrowRight data-icon="inline-end" />
               </Button>
             )}
+            {sections && sectionIdx < sections.length - 1 && (
+              <Button
+                size="lg"
+                variant={missed.length === 0 ? "default" : "outline"}
+                className={cn(missed.length === 0 && "shadow-lg shadow-primary/25")}
+                onClick={() => startSection(sections, sectionIdx + 1)}
+              >
+                Next section <ArrowRight data-icon="inline-end" />
+              </Button>
+            )}
+            {sections && (
+              <Button size="lg" variant="outline" onClick={() => setView("overview")}>
+                <LayoutGrid data-icon="inline-start" /> All sections
+              </Button>
+            )}
             <Button
               size="lg"
               variant="outline"
               onClick={() => {
                 setRound(1);
-                startRound(set!.cards, shuffled);
+                startRound(currentPool, shuffled);
               }}
             >
               <RotateCcw data-icon="inline-start" /> Start over
             </Button>
-            <Button size="lg" variant="ghost" render={<Link href={`/set?id=${set!.id}`} />}>
-              Back to set
-            </Button>
+            {!sections && (
+              <Button size="lg" variant="ghost" render={<Link href={`/set?id=${set.id}`} />}>
+                Back to set
+              </Button>
+            )}
           </div>
 
           {missed.length > 0 && (

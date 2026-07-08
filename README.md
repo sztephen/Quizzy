@@ -8,6 +8,7 @@ Quizzy is a free, open-source flashcard app in the spirit of Quizlet — minus t
 
 - **Paste-to-import** — one line per card, `term - definition`. Tabs, commas, colons, and `::` are auto-detected. A live preview shows your cards as you type.
 - **Flashcards** — 3D flip animation, ⬅️ ➡️ navigation, mark each card ✓ (know it) or ✗ (still learning), then review just the ones you missed — round after round until they stick.
+- **Sections** — split a big set into bite-size chunks (e.g. 20 words → 4 sections of 5). Keep the original order, shuffle before splitting, or hand-pick the cards to study. Master a section (perfect pass) and move to the next; jump between sections anytime.
 - **Quiz** — customize question types (multiple choice, written, true/false), quiz length, and whether you answer with the term or the definition. Retake just the questions you missed.
 - **Match** — race the clock pairing terms with definitions. Wrong pairs cost +1s. Best time is saved per set.
 - **AI formatting prompt** — messy notes? Copy the built-in prompt into ChatGPT/Claude and get back perfectly formatted lines.
