@@ -9,7 +9,6 @@ import { Button } from "@/components/ui/button";
 
 const links = [
   { href: "/sets", label: "My sets" },
-  { href: "/#format", label: "Format" },
 ];
 
 export function Navbar() {

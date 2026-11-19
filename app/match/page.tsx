@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
-import { ChevronLeft, Clock, RotateCcw, Trophy, Zap } from "lucide-react";
+import { Clock, RotateCcw, Trophy, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
@@ -11,6 +11,7 @@ import { sample, shuffle, uid, type Flashcard } from "@/lib/parser";
 import { getBestMatchTime, saveBestMatchTime } from "@/lib/storage";
 import { useStudySet } from "@/lib/use-study-set";
 import { MissingSet } from "@/components/missing-set";
+import { StudyHeader } from "@/components/mode-tabs";
 
 interface Tile {
   key: string;
@@ -132,10 +133,8 @@ function MatchContent() {
 
   return (
     <main className="mx-auto max-w-4xl px-4 pt-24 pb-16 sm:px-6">
-      <div className="mb-6 flex items-center justify-between gap-3">
-        <Button variant="ghost" size="sm" render={<Link href={`/set?id=${set.id}`} />}>
-          <ChevronLeft data-icon="inline-start" /> {set.title}
-        </Button>
+      <StudyHeader setId={set.id} title={set.title} active="match" />
+      <div className="mb-6 flex items-center justify-end gap-3">
         <div className="flex items-center gap-2">
           {misses > 0 && finalTime === null && (
             <Badge variant="secondary" className="text-destructive">
@@ -219,8 +218,8 @@ function MatchContent() {
             <Button size="lg" className="shadow-lg shadow-primary/25" onClick={restart}>
               <Zap data-icon="inline-start" /> Play again
             </Button>
-            <Button size="lg" variant="outline" render={<Link href={`/set?id=${set.id}`} />}>
-              <RotateCcw data-icon="inline-start" /> Back to set
+            <Button size="lg" variant="outline" render={<Link href={`/?id=${set.id}`} />}>
+              <RotateCcw data-icon="inline-start" /> Back to flashcards
             </Button>
           </div>
         </motion.div>

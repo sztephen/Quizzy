@@ -1,12 +1,10 @@
 "use client";
 
 import { Suspense, useMemo, useState } from "react";
-import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowRight,
   Check,
-  ChevronLeft,
   Pencil,
   RotateCcw,
   Sparkles,
@@ -22,6 +20,7 @@ import { cn } from "@/lib/utils";
 import { sample, shuffle, type Flashcard } from "@/lib/parser";
 import { useStudySet } from "@/lib/use-study-set";
 import { MissingSet } from "@/components/missing-set";
+import { StudyHeader } from "@/components/mode-tabs";
 
 type QType = "mc" | "written" | "tf";
 
@@ -153,16 +152,14 @@ function QuizContent() {
 
   return (
     <main className="mx-auto max-w-2xl px-4 pt-24 pb-16 sm:px-6">
-      <div className="mb-6 flex items-center justify-between">
-        <Button variant="ghost" size="sm" render={<Link href={`/set?id=${set.id}`} />}>
-          <ChevronLeft data-icon="inline-start" /> {set.title}
-        </Button>
-        {phase === "play" && (
+      <StudyHeader setId={set.id} title={set.title} active="quiz" />
+      {phase === "play" && (
+        <div className="mb-4 flex justify-end">
           <Badge variant="secondary">
             {qIndex + 1} / {questions.length}
           </Badge>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* ---------- Setup ---------- */}
       {phase === "setup" && (

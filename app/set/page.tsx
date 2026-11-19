@@ -10,7 +10,7 @@ import { Badge } from "@/components/ui/badge";
 
 const modes = [
   {
-    href: "/flashcards",
+    href: "/",
     icon: <Layers className="size-6" />,
     title: "Flashcards",
     desc: "Flip, sort with ✓ / ✗, review your misses",
